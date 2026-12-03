@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Wheels Up">
+<meta name="theme-color" content="#0b1220">
+<title>Wheels Up</title>
+<style>
+  :root {
+    --bg: #0b1220;
+    --card: #141d30;
+    --line: #24304a;
+    --text: #eef2fa;
+    --muted: #8b97b0;
+    --accent: #4da3ff;
+    --go: #34d399;
+    --warn: #fbbf24;
+    --late: #f87171;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+    -webkit-text-size-adjust: 100%; }
+  body { padding: env(safe-area-inset-top) 16px calc(24px + env(safe-area-inset-bottom)); }
+  .wrap { max-width: 460px; margin: 0 auto; }
+  header { display: flex; align-items: center; justify-content: space-between; padding: 18px 0 10px; }
+  h1 { font-size: 22px; margin: 0; letter-spacing: -0.3px; }
+  h1 span { color: var(--accent); }
+  .ver { color: var(--muted); font-size: 12px; }
+
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 16px; margin-top: 14px; }
+  label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .field { margin-bottom: 14px; }
+  .field:last-child { margin-bottom: 0; }
+  input {
+    width: 100%; font-size: 20px; padding: 12px; border-radius: 12px;
+    border: 1px solid var(--line); background: #0e1626; color: var(--text);
+    font-family: inherit; -webkit-appearance: none; appearance: none; min-height: 50px;
+  }
+  input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .commute { display: flex; align-items: center; gap: 8px; }
+  .commute input { text-align: center; }
+  .step { flex: 0 0 50px; height: 50px; border-radius: 12px; border: 1px solid var(--line);
+    background: #0e1626; color: var(--text); font-size: 22px; }
+  .step:active { background: var(--line); }
+  .unit { color: var(--muted); font-size: 14px; }
+
+  .hero { text-align: center; padding: 22px 16px; }
+  .hero .k { color: var(--muted); font-size: 14px; text-transform: uppercase; letter-spacing: 1px; }
+  .hero .big { font-size: 56px; font-weight: 700; letter-spacing: -1.5px; margin: 6px 0 2px; }
+  .hero .count { font-size: 17px; font-weight: 600; }
+  .go { color: var(--go); } .warn { color: var(--warn); } .late { color: var(--late); }
+
+  .timeline { list-style: none; margin: 0; padding: 0; }
+  .timeline li { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+  .timeline li:last-child { border-bottom: none; }
+  .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--accent); flex: 0 0 12px; }
+  .timeline .what { flex: 1; }
+  .timeline .what small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .timeline .when { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .timeline li.past { opacity: 0.4; }
+  .empty { color: var(--muted); text-align: center; padding: 18px 0; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Wheels <span>Up</span></h1>
+    <div class="ver">Version 1.1</div>
+  </header>
+
+  <div class="card">
+    <div class="field">
+      <label for="depTime">Departure time</label>
+      <input type="time" id="depTime">
+    </div>
+    <div class="field">
+      <label for="commute">Commute to airport</label>
+      <div class="commute">
+        <button class="step" data-d="-5" aria-label="Minus 5 minutes">−</button>
+        <input type="number" id="commute" inputmode="numeric" min="0" step="5" value="60">
+        <button class="step" data-d="5" aria-label="Plus 5 minutes">+</button>
+        <span class="unit">min</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="card hero" id="hero">
+    <div class="empty" id="empty">Enter your departure time</div>
+    <div id="result" class="hidden">
+      <div class="k">Leave by</div>
+      <div class="big" id="leaveTime">--</div>
+      <div class="count" id="countdown"></div>
+    </div>
+  </div>
+
+  <div class="card hidden" id="tlCard">
+    <ul class="timeline" id="timeline"></ul>
+  </div>
+</div>
+
+<script>
+  const BOARD_BEFORE = 30;   // flight boards 30 min before departure
+  const AIRPORT_BEFORE = 60; // be at the airport 1 hr before boarding
+
+  const $ = id => document.getElementById(id);
+  const depTime = $('depTime'), commute = $('commute');
+
+  const store = {
+    get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+    set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+  };
+
+  // Restore saved values
+  commute.value = store.get('commute') || 60;
+  const savedTime = store.get('depTime');
+  if (savedTime) depTime.value = savedTime;
+
+  function fmt(d) {
+    return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  }
+  function dayLabel(d, ref) {
+    const a = new Date(d); a.setHours(0,0,0,0);
+    const b = new Date(ref); b.setHours(0,0,0,0);
+    const diff = Math.round((a - b) / 86400000);
+    if (diff === 0) return '';
+    if (diff === -1) return 'day before';
+    return d.toLocaleDateString([], { weekday: 'short' });
+  }
+  function dur(ms) {
+    const m = Math.round(Math.abs(ms) / 60000);
+    const h = Math.floor(m / 60), r = m % 60;
+    return h ? h + 'h ' + r + 'm' : r + 'm';
+  }
+
+  function render() {
+    store.set('commute', commute.value);
+    store.set('depTime', depTime.value);
+
+    if (!depTime.value) {
+      $('empty').classList.remove('hidden');
+      $('result').classList.add('hidden');
+      $('tlCard').classList.add('hidden');
+      return;
+    }
+
+    // No date needed: use the next time this departure time comes around
+    const [h, mi] = depTime.value.split(':').map(Number);
+    const now = new Date();
+    const dep = new Date(now.getFullYear(), now.getMonth(), now.getDate(), h, mi);
+    if (dep <= now) dep.setDate(dep.getDate() + 1);
+    const mins = Math.max(0, parseInt(commute.value, 10) || 0);
+
+    const board = new Date(dep - BOARD_BEFORE * 60000);
+    const arrive = new Date(board - AIRPORT_BEFORE * 60000);
+    const leave = new Date(arrive - mins * 60000);
+
+    $('empty').classList.add('hidden');
+    $('result').classList.remove('hidden');
+    $('tlCard').classList.remove('hidden');
+
+    const lbl = dayLabel(leave, dep);
+    $('leaveTime').textContent = fmt(leave);
+    const cd = $('countdown');
+    const diff = leave - now;
+    if (diff > 30 * 60000) {
+      cd.textContent = 'Leave in ' + dur(diff) + (lbl ? ' · ' + lbl : '');
+      cd.className = 'count go';
+    } else if (diff > 0) {
+      cd.textContent = 'Leave in ' + dur(diff) + ' — get moving';
+      cd.className = 'count warn';
+    } else {
+      cd.textContent = 'You should have left ' + dur(diff) + ' ago';
+      cd.className = 'count late';
+    }
+
+    const steps = [
+      { t: leave, what: 'Leave', sub: mins + ' min commute' },
+      { t: arrive, what: 'Arrive at airport', sub: '1 hr before boarding' },
+      { t: board, what: 'Boarding', sub: '30 min before departure' },
+      { t: dep, what: 'Departure', sub: '' }
+    ];
+    $('timeline').innerHTML = steps.map(s => {
+      const dl = dayLabel(s.t, dep);
+      return '<li class="' + (s.t < now ? 'past' : '') + '"><span class="dot"></span>' +
+        '<div class="what">' + s.what + (s.sub ? '<small>' + s.sub + '</small>' : '') + '</div>' +
+        '<div class="when">' + fmt(s.t) + (dl ? ' <small style="color:var(--muted);font-size:12px;font-weight:400">' + dl + '</small>' : '') + '</div></li>';
+    }).join('');
+  }
+
+  document.querySelectorAll('.step').forEach(b => b.addEventListener('click', () => {
+    commute.value = Math.max(0, (parseInt(commute.value, 10) || 0) + parseInt(b.dataset.d, 10));
+    render();
+  }));
+  [depTime, commute].forEach(el => el.addEventListener('input', render));
+  setInterval(render, 30000);
+  render();
+</script>
+</body>
+</html>
